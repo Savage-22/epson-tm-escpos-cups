@@ -1,0 +1,75 @@
+*PPD-Adobe: "4.3"
+*FormatVersion: "4.3"
+*FileVersion: "1.0"
+*LanguageVersion: English
+*LanguageEncoding: ISOLatin1
+*PCFileName: "ESCPOS58.PPD"
+*Manufacturer: "ESC/POS"
+*Product: "(ESC/POS 58mm)"
+*ModelName: "ESC/POS 58mm 203dpi"
+*ShortNickName: "ESC/POS 58mm 203dpi"
+*NickName: "ESC/POS 58mm 203dpi, epson-tm-escpos-cups"
+*PSVersion: "(3010.000) 0"
+*LanguageLevel: "3"
+*ColorDevice: False
+*DefaultColorSpace: Gray
+*FileSystem: False
+*Throughput: "1"
+*LandscapeOrientation: Plus90
+*TTRasterizer: Type42
+*cupsVersion: 2.4
+*cupsManualCopies: False
+*cupsFilter2: "application/pdf application/vnd.escpos-raster 0 @FILTER@"
+
+*% Read by the pdftoescpos filter
+*EscposDpi: "203"
+*EscposDots: "384"
+*EscposPaperWidth: "164.41"
+
+*OpenUI *PageSize/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageSize
+*DefaultPageSize: X58MMY297MM
+*PageSize X58MMY100MM/58 x 100 mm: "<</PageSize[164.41 283.46]/ImagingBBox null>>setpagedevice"
+*PageSize X58MMY200MM/58 x 200 mm: "<</PageSize[164.41 566.93]/ImagingBBox null>>setpagedevice"
+*PageSize X58MMY297MM/58 x 297 mm: "<</PageSize[164.41 841.89]/ImagingBBox null>>setpagedevice"
+*PageSize X58MMY1000MM/58 x 1000 mm: "<</PageSize[164.41 2834.65]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageSize
+
+*OpenUI *PageRegion/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageRegion
+*DefaultPageRegion: X58MMY297MM
+*PageRegion X58MMY100MM/58 x 100 mm: "<</PageSize[164.41 283.46]/ImagingBBox null>>setpagedevice"
+*PageRegion X58MMY200MM/58 x 200 mm: "<</PageSize[164.41 566.93]/ImagingBBox null>>setpagedevice"
+*PageRegion X58MMY297MM/58 x 297 mm: "<</PageSize[164.41 841.89]/ImagingBBox null>>setpagedevice"
+*PageRegion X58MMY1000MM/58 x 1000 mm: "<</PageSize[164.41 2834.65]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageRegion
+
+*DefaultImageableArea: X58MMY297MM
+*ImageableArea X58MMY100MM/58 x 100 mm: "14.11 0 150.3 283.46"
+*ImageableArea X58MMY200MM/58 x 200 mm: "14.11 0 150.3 566.93"
+*ImageableArea X58MMY297MM/58 x 297 mm: "14.11 0 150.3 841.89"
+*ImageableArea X58MMY1000MM/58 x 1000 mm: "14.11 0 150.3 2834.65"
+
+*DefaultPaperDimension: X58MMY297MM
+*PaperDimension X58MMY100MM/58 x 100 mm: "164.41 283.46"
+*PaperDimension X58MMY200MM/58 x 200 mm: "164.41 566.93"
+*PaperDimension X58MMY297MM/58 x 297 mm: "164.41 841.89"
+*PaperDimension X58MMY1000MM/58 x 1000 mm: "164.41 2834.65"
+
+*OpenUI *Darkness/Darkness: PickOne
+*OrderDependency: 20 AnySetup *Darkness
+*DefaultDarkness: Normal
+*Darkness Light/Light: ""
+*Darkness Normal/Normal: ""
+*Darkness Dark/Dark: ""
+*CloseUI: *Darkness
+
+*OpenUI *Cut/Cut paper at end: Boolean
+*OrderDependency: 20 AnySetup *Cut
+*DefaultCut: True
+*Cut True/Yes: ""
+*Cut False/No: ""
+*CloseUI: *Cut
+
+*DefaultFont: Courier
+*Font Courier: Standard "(002.004S)" Standard ROM

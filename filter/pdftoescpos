@@ -1,0 +1,200 @@
+#!/usr/bin/python3 -I
+"""CUPS filter: application/pdf -> ESC/POS raster for thermal receipt printers.
+
+Renders each PDF page with Ghostscript (anti-aliased grayscale), fits it to the
+paper width, crops to the printable area, applies a darkness threshold, trims
+blank space, joins all pages into one continuous receipt and (optionally) cuts
+the paper at the end of the job.
+
+Printer geometry comes from the PPD (env PPD):
+    *EscposDpi: "180"            print head resolution
+    *EscposDots: "512"           printable width in dots
+    *EscposPaperWidth: "226.77"  paper width in points (80 mm)
+
+Job options (PPD UI): Darkness=Light|Normal|Dark, Cut=True|False
+
+Usage (CUPS): pdftoescpos job user title copies options [file]
+https://github.com/Savage-22/epson-tm-escpos-cups  (MIT License)
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+GS = "/usr/bin/gs"
+CANVAS_H_PT = 14400           # 5 m tall canvas; the page is fit inside and trimmed
+PAGE_GAP_MM = 2.5             # blank space between joined pages
+CHUNK_ROWS = 255              # rows per GS v 0 command
+# Gray level (0=black..255=white) below which a dot is printed.
+DARKNESS = {"Light": 110, "Normal": 165, "Dark": 205}
+DEFAULTS = {"EscposDpi": "180", "EscposDots": "512", "EscposPaperWidth": "226.77",
+            "DefaultDarkness": "Normal", "DefaultCut": "True"}
+
+
+def log(level, msg):
+    sys.stderr.write(f"{level}: pdftoescpos: {msg}\n")
+    sys.stderr.flush()
+
+
+def read_ppd():
+    attrs = dict(DEFAULTS)
+    ppd = os.environ.get("PPD")
+    if not ppd:
+        return attrs
+    try:
+        with open(ppd, encoding="latin-1") as f:
+            for line in f:
+                if not line.startswith("*") or ":" not in line:
+                    continue
+                key, val = line[1:].split(":", 1)
+                key = key.strip()
+                if key in DEFAULTS:
+                    attrs[key] = val.strip().strip('"')
+    except OSError as e:
+        log("WARNING", f"cannot read PPD: {e}")
+    return attrs
+
+
+def parse_options(options):
+    opts = {}
+    for opt in options.split():
+        if "=" in opt:
+            k, v = opt.split("=", 1)
+            opts[k] = v
+        elif opt.startswith("no"):
+            opts[opt[2:]] = "False"
+        else:
+            opts[opt] = "True"
+    return opts
+
+
+def read_token(f):
+    tok = b""
+    while True:
+        c = f.read(1)
+        if not c:
+            return tok or None
+        if c == b"#":
+            f.readline()
+            continue
+        if c.isspace():
+            if tok:
+                return tok
+            continue
+        tok += c
+
+
+def pgm_pages(stream):
+    """Yield (width, height, rows) for each P5 image in a concatenated stream."""
+    while True:
+        magic = read_token(stream)
+        if magic is None:
+            return
+        if magic != b"P5":
+            raise ValueError(f"unexpected image format {magic!r}")
+        w = int(read_token(stream))
+        h = int(read_token(stream))
+        read_token(stream)  # maxval (255)
+        data = stream.read(w * h)
+        yield w, h, [data[i * w:(i + 1) * w] for i in range(h)]
+
+
+def page_to_rows(w, rows, threshold, dots):
+    table = bytes(0x31 if v < threshold else 0x30 for v in range(256))
+    blank = b"0" * w
+    bits = [r.translate(table) for r in rows]
+    start, end = 0, len(bits)
+    while start < end and bits[start] == blank:
+        start += 1
+    while end > start and bits[end - 1] == blank:
+        end -= 1
+    if start == end:
+        return []
+    left = max(0, (w - dots) // 2)
+    out = []
+    for b in bits[start:end]:
+        b = b[left:left + dots].ljust(dots, b"0")
+        out.append(int(b, 2).to_bytes(dots // 8, "big"))
+    return out
+
+
+def escpos(rows, dots, cut):
+    bw = dots // 8
+    out = bytearray(b"\x1b@")                       # ESC @  initialize
+    for i in range(0, len(rows), CHUNK_ROWS):
+        chunk = rows[i:i + CHUNK_ROWS]
+        h = len(chunk)
+        out += b"\x1dv0\x00" + bytes([bw & 0xFF, bw >> 8, h & 0xFF, h >> 8])
+        out += b"".join(chunk)
+    if cut:
+        out += b"\x1dV\x42\x00"                     # GS V B  feed + partial cut
+    else:
+        out += b"\x1bd\x05"                         # ESC d 5  feed 5 lines
+    return bytes(out)
+
+
+def main():
+    if len(sys.argv) not in (6, 7):
+        sys.stderr.write("Usage: pdftoescpos job user title copies options [file]\n")
+        return 1
+
+    ppd = read_ppd()
+    opts = parse_options(sys.argv[5])
+    dpi = int(ppd["EscposDpi"])
+    dots = int(ppd["EscposDots"]) // 8 * 8
+    paper_pt = float(ppd["EscposPaperWidth"])
+    darkness = opts.get("Darkness", ppd["DefaultDarkness"])
+    threshold = DARKNESS.get(darkness, DARKNESS["Normal"])
+    cut = opts.get("Cut", ppd["DefaultCut"]).lower() in ("true", "yes", "on", "1")
+    gap = [bytes(dots // 8)] * round(PAGE_GAP_MM / 25.4 * dpi)
+
+    tmp = None
+    if len(sys.argv) == 7:
+        pdf = sys.argv[6]
+    else:
+        fd, tmp = tempfile.mkstemp(suffix=".pdf", dir=os.environ.get("TMPDIR"))
+        with os.fdopen(fd, "wb") as f:
+            while True:
+                buf = sys.stdin.buffer.read(65536)
+                if not buf:
+                    break
+                f.write(buf)
+        pdf = tmp
+
+    try:
+        gs = subprocess.Popen(
+            [GS, "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE",
+             "-sDEVICE=pgmraw", f"-r{dpi}",
+             f"-dDEVICEWIDTHPOINTS={paper_pt}",
+             f"-dDEVICEHEIGHTPOINTS={CANVAS_H_PT}",
+             "-dFIXEDMEDIA", "-dPDFFitPage",
+             "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4",
+             "-sstdout=%stderr", "-sOutputFile=-", pdf],
+            stdout=subprocess.PIPE)
+        all_rows = []
+        pages = 0
+        for w, h, rows in pgm_pages(gs.stdout):
+            pages += 1
+            pr = page_to_rows(w, rows, threshold, dots)
+            if not pr:
+                continue
+            if all_rows:
+                all_rows.extend(gap)
+            all_rows.extend(pr)
+        if gs.wait() != 0:
+            log("ERROR", f"ghostscript exited with {gs.returncode}")
+            return 1
+        log("DEBUG", f"{pages} page(s), {len(all_rows)} rows, dpi={dpi}, "
+                     f"dots={dots}, darkness={darkness}, cut={cut}")
+        if not all_rows:
+            return 0
+        sys.stdout.buffer.write(escpos(all_rows, dots, cut))
+        sys.stdout.buffer.flush()
+        return 0
+    finally:
+        if tmp:
+            os.unlink(tmp)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
